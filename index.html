@@ -109,8 +109,7 @@
       <div class="nm" id="peer-name">Suhbatdosh</div>
       <div class="st"><i id="peer-dot" class="dot"></i><span id="peer-st">Ulangan</span></div>
     </div>
-    <button id="btn-audio" class="icon-btn" aria-label="Ovozli qo'ng'iroq">📞</button>
-    <button id="btn-video" class="icon-btn" aria-label="Video qo'ng'iroq">🎥</button>
+    <button id="btn-ring" class="icon-btn" aria-label="Chaqirish">🔔</button>
     <button id="btn-settings" class="icon-btn" aria-label="Sozlamalar">⚙️</button>
   </header>
 
@@ -132,30 +131,25 @@
   </div>
   <form id="composer" class="cmp" autocomplete="off">
     <textarea id="text-input" rows="1" class="fi" placeholder="Xabar yozing…" enterkeyhint="send"></textarea>
+    <button type="button" id="btn-img" class="icon-btn" aria-label="Rasm yuborish">🖼️</button>
+    <input type="file" id="img-in" accept="image/*" hidden>
     <button type="button" id="btn-mic" class="rd" aria-label="Ovozli xabar">🎤</button>
     <button type="submit" id="btn-send" class="rd" aria-label="Yuborish" hidden>➤</button>
   </form>
 </section>
 
-<!-- ===== QO'NG'IROQ ===== -->
-<div id="call" class="call" hidden>
-  <video id="remote-video" autoplay playsinline></video>
-  <div class="call-center">
-    <div class="av big" id="call-av">?</div>
-    <div class="call-name" id="call-name"></div>
-    <div class="call-status" id="call-status"></div>
+<!-- ===== CHAQIRUV ===== -->
+<div id="ring" class="ring" hidden>
+  <div class="ring-center">
+    <div class="ring-pulse"><div class="av big" id="ring-av">?</div></div>
+    <div class="ring-name" id="ring-name"></div>
+    <div class="ring-st">🔔 Sizni chaqiryapti</div>
   </div>
-  <video id="local-video" autoplay playsinline muted></video>
-  <div class="call-ctl" id="call-ctl">
-    <button id="c-mute" class="round" aria-label="Mikrofon">🎙️</button>
-    <button id="c-cam" class="round" aria-label="Kamera">📷</button>
-    <button id="c-end" class="round end" aria-label="Tugatish">📵</button>
-  </div>
-  <div class="call-ctl" id="call-in">
-    <button id="c-reject" class="round end" aria-label="Rad etish">📵</button>
-    <button id="c-accept" class="round ok" aria-label="Javob berish">📞</button>
-  </div>
+  <button id="ring-ok" class="btn primary ring-ok">Ko'rdim</button>
 </div>
+
+<!-- ===== RASM KO'RISH ===== -->
+<div id="viewer" class="viewer" hidden><img id="viewer-img" alt="Rasm"></div>
 
 <!-- ===== SOZLAMALAR ===== -->
 <div id="settings" class="modal" hidden>

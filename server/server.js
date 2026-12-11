@@ -79,10 +79,10 @@ try {
   if (!vapid) { vapid = webpush.generateVAPIDKeys(); writeJ('vapid.json', vapid); }
   webpush.setVapidDetails('mailto:lanchat@example.com', vapid.publicKey, vapid.privateKey);
 } catch (e) { console.log('Eslatma: web-push o‘rnatilmagan, ilova yopiq paytda bildirishnoma ishlamaydi (npm install).'); webpush = null; }
-function push(u, title, body) {
+function push(u, title, body, tag) {
   if (!webpush || !u?.subs?.length) return;
   for (const sub of [...u.subs]) {
-    webpush.sendNotification(sub, JSON.stringify({ title, body }), { TTL: 86400, urgency: 'high' }).catch((e) => {
+    webpush.sendNotification(sub, JSON.stringify({ title, body, tag }), { TTL: 86400, urgency: 'high' }).catch((e) => {
       if (e.statusCode === 404 || e.statusCode === 410) { u.subs = u.subs.filter((s) => s.endpoint !== sub.endpoint); saveUsers(); }
     });
   }
@@ -118,7 +118,8 @@ const fails = new Map();  // key -> { n, until }
 const send = (ws, o) => { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); } catch (_) {} };
 const partnerInfo = (u) => { const p = u.partner && byUid(u.partner); return p ? { uid: p.uid, name: p.name, online: online.has(p.uid) } : null; };
 const hashCode = (code, salt) => crypto.scryptSync(String(code), salt, 32).toString('hex');
-const PUSHABLE = { msg: 'Yangi xabar', vfull: '🎤 Ovozli xabar', call: '📞 Qo‘ng‘iroq' };
+const arcIds = new Map(); // takror yozilmasin
+const PUSHABLE = { msg: 'Yangi xabar', vfull: '🎤 Ovozli xabar', ring: '🔔 Sizni chaqiryapti!' };
 
 function checkRestore(u) {
   const flags = readJ('restore.json', {});
@@ -186,15 +187,18 @@ wss.on('connection', (ws) => {
         if (!me.partner || !m.data) break;
         const p = byUid(me.partner); const o = online.get(me.partner);
         if (o) send(o.ws, { t: 'relay', from: me.uid, data: m.data });
-        else if (['msg', 'vfull', 'ack'].includes(m.data.t)) { queue.push({ from: me.uid, to: me.partner, ts: Date.now(), data: m.data }); qDirty = true; }
+        else if (['msg', 'ack'].includes(m.data.t)) /* serverda faqat matn saqlanadi */ { queue.push({ from: me.uid, to: me.partner, ts: Date.now(), data: m.data }); qDirty = true; }
         const stale = !o || Date.now() - o.ping > 35000;
-        if (stale && PUSHABLE[m.data.t]) push(p, me.name, PUSHABLE[m.data.t]);
+        if (stale && PUSHABLE[m.data.t]) push(p, m.data.t === 'ring' ? '🔔 ' + me.name : me.name, m.data.t === 'vfull' && m.data.kind === 'image' ? '🖼 Rasm' : PUSHABLE[m.data.t], m.data.t === 'ring' ? 'ring' : 'msg');
         break;
       }
       case 'arc': {
         const a = m.m || {}; if (!a.id || typeof a.text !== 'string' || !me.partner) break;
-        const p = byUid(me.partner);
-        fs.appendFileSync(archFile(me.uid, me.partner), JSON.stringify({ id: String(a.id), from: me.uid, fromName: me.name, to: me.partner, toName: p?.name || '', text: a.text.slice(0, 20000), ts: +a.ts || Date.now() }) + '\n');
+        const p = byUid(me.partner); const af = archFile(me.uid, me.partner);
+        if (!arcIds.has(af)) { const set = new Set(); try { for (const l of fs.readFileSync(af, 'utf8').split('\n')) if (l) try { set.add(JSON.parse(l).id); } catch (_) {} } catch (_) {} arcIds.set(af, set); }
+        if (arcIds.get(af).has(String(a.id))) { send(ws, { t: 'arcok', id: a.id }); break; }
+        arcIds.get(af).add(String(a.id));
+        fs.appendFileSync(af, JSON.stringify({ id: String(a.id), from: me.uid, fromName: me.name, to: me.partner, toName: p?.name || '', text: a.text.slice(0, 20000), ts: +a.ts || Date.now() }) + '\n');
         send(ws, { t: 'arcok', id: a.id });
         break;
       }

@@ -67,8 +67,17 @@
   const audioCtx = () => actx || (actx = new (window.AudioContext || window.webkitAudioContext)());
   function beep(f = 880, d = 0.12, v = 0.15) { try { const c = audioCtx(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + d); } catch (_) {} }
   let ringT = null;
-  function startRing(inc) { stopRing(); const f = () => { beep(inc ? 660 : 440, 0.3, 0.2); setTimeout(() => beep(inc ? 880 : 440, 0.3, 0.2), 380); if (inc && navigator.vibrate) navigator.vibrate([300, 150, 300]); }; f(); ringT = setInterval(f, 2200); }
+  // yumshoq, zamonaviy chaqiruv ohangi (marimbaga o'xshash)
+  function chime(f, at, d = 0.9, v = 0.32) {
+    const c = audioCtx(), t = c.currentTime + at, g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    g.connect(c.destination);
+    for (const [k, a] of [[1, 1], [2, 0.25], [4, 0.06]]) { const o = c.createOscillator(), og = c.createGain(); o.type = 'sine'; o.frequency.value = f * k; og.gain.value = a; o.connect(og); og.connect(g); o.start(t); o.stop(t + d + 0.05); }
+  }
+  function melody() { try { const c = audioCtx(); if (c.state !== 'running') c.resume(); [[659, 0], [831, 0.16], [988, 0.32], [1319, 0.48], [988, 0.8], [1319, 0.96]].forEach(([f, at]) => chime(f, at)); } catch (_) {} }
+  function startRing() { stopRing(); const f = () => { melody(); if (navigator.vibrate) navigator.vibrate([400, 200, 400]); }; f(); ringT = setInterval(f, 2600); }
   function stopRing() { clearInterval(ringT); ringT = null; try { navigator.vibrate && navigator.vibrate(0); } catch (_) {} }
+  document.addEventListener('pointerdown', () => { try { if (actx && actx.state !== 'running') actx.resume(); else if (!actx) audioCtx(); } catch (_) {} }, { passive: true });
 
   /* bildirishnoma */
   async function notify(title, body, o = {}) {
@@ -87,7 +96,7 @@
   /* ekranni yoqiq ushlash */
   let wake = null;
   async function updateWake() {
-    const want = S.set.wake && curScreen === 'chat' && !document.hidden || (callState === 'active' && !document.hidden);
+    const want = S.set.wake && curScreen === 'chat' && !document.hidden;
     try {
       if (want && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
       else if (!want && wake) { await wake.release(); wake = null; }
@@ -174,7 +183,6 @@
       else if (st === 'disconnected') { if (S.connected) setPeerState('weak'); }
       else if (st === 'failed' || st === 'closed') { if (S.connected) onLost(); else if (st === 'failed') connFailed(); }
     };
-    pc.ontrack = onTrack;
     return pc;
   }
   function gathered(pc) {
@@ -208,7 +216,6 @@
   function onLost() {
     if (!S.connected) return;
     S.connected = false; S.helloOk = false; stopHB(); closePC(); S.role = null;
-    if (callState) { sys('📵 Aloqa uzilgani sababli qo‘ng‘iroq tugadi'); cleanupCall(); }
     if (SV.on) { svState(null); renderStatuses(); svScheduleDirect(4000); return; }
     setPeerState('off'); renderStatuses();
     notify('LAN Chat', 'Aloqa uzildi', { tag: 'conn' });
@@ -376,13 +383,37 @@
   function bubble(m) {
     const day = fmtDay(m.ts); if (day !== lastDay) { lastDay = day; msgsEl.append(el('div', 'day', day)); }
     const b = el('div', 'b ' + (m.mine ? 'mi' : 'th')); b.dataset.id = m.id;
-    if (m.kind === 'voice') b.append(voiceEl(m)); else b.append(document.createTextNode(m.text));
+    if (m.kind === 'voice') b.append(voiceEl(m));
+    else if (m.kind === 'image') { b.classList.add('pic'); b.append(imgEl(m)); }
+    else b.append(document.createTextNode(m.text));
     b.append(el('div', 't', fmtTime(m.ts) + tick(m)));
     return b;
   }
   function addBubble(m) { const stick = atBottom() || m.mine; msgsEl.append(bubble(m)); if (stick) scrollDown(); }
   function setTick(m) { const t = msgsEl.querySelector('[data-id="' + CSS.escape(m.id) + '"] .t'); if (t) t.textContent = fmtTime(m.ts) + tick(m); }
   async function renderStatuses() { for (const m of await DB.allMsgs()) if (m.mine && m.st !== 'ok' && m.peer === S.pair?.peerId) setTick(m); }
+
+  function imgEl(m) {
+    if (!m.blob) return el('div', 'img-gone', '🖼 Rasm o‘chirilgan');
+    const im = el('img', 'ph'); im.alt = 'Rasm'; im.src = URL.createObjectURL(m.blob);
+    if (m.w && m.h) { im.width = m.w; im.height = m.h; }
+    im.onclick = () => { $('#viewer-img').src = im.src; $('#viewer').hidden = false; };
+    return im;
+  }
+  async function shrinkImage(file) {
+    const bmp = await createImageBitmap(file).catch(() => null);
+    let src = bmp, w, h;
+    if (!bmp) { const img = new Image(); img.src = URL.createObjectURL(file); await img.decode(); src = img; w = img.naturalWidth; h = img.naturalHeight; } else { w = bmp.width; h = bmp.height; }
+    const k = Math.min(1, 1600 / Math.max(w, h)); const cw = Math.round(w * k), ch = Math.round(h * k);
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; cv.getContext('2d').drawImage(src, 0, 0, cw, ch);
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.82));
+    return { blob, w: cw, h: ch };
+  }
+  async function sendImage(file) {
+    if (!file || !/^image\//.test(file.type)) return;
+    try { const r = await shrinkImage(file); if (!r.blob) throw 0; newOwnMsg({ kind: 'image', blob: r.blob, mime: 'image/jpeg', w: r.w, h: r.h }); }
+    catch (_) { toast('Rasmni ochib bo‘lmadi'); }
+  }
 
   let curAudio = null;
   function voiceEl(m) {
@@ -423,7 +454,7 @@
     if (m.kind === 'text') { sendJSON({ t: 'msg', id: m.id, text: m.text, ts: m.ts }); return; }
     if (!m.blob) return;
     const buf = await m.blob.arrayBuffer();
-    sendJSON({ t: 'vs', id: m.id, mime: m.mime, dur: m.dur, size: buf.byteLength, ts: m.ts });
+    sendJSON({ t: 'vs', id: m.id, kind: m.kind, mime: m.mime, dur: m.dur, w: m.w, h: m.h, size: buf.byteLength, ts: m.ts });
     const CH = 16 * 1024;
     for (let o = 0; o < buf.byteLength; o += CH) {
       if (dc.readyState !== 'open') return;
@@ -440,7 +471,7 @@
     m.id = S.me.id + '-' + Date.now().toString(36) + rnd(4); m.mine = true; m.st = 'wait'; m.ts = Date.now(); m.peer = S.pair?.peerId || '';
     await DB.putMsg(m); addBubble(m); queue(() => transmit(m));
     if (SV.on && m.kind === 'text') svArc(m);
-    if (m.kind === 'voice') pruneStorage();
+    if (m.blob) pruneStorage();
   }
   function sendText() {
     const ta = $('#text-input'); const text = ta.value.trim(); if (!text) return;
@@ -460,7 +491,6 @@
   /* ovozli xabar yozish */
   let rec = null;
   async function startRec() {
-    if (callState) { toast('Qo‘ng‘iroq paytida ovozli xabar yozib bo‘lmaydi'); return; }
     let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (_) { toast('Mikrofonga ruxsat berilmadi'); return; }
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
     const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -482,8 +512,8 @@
     sendJSON({ t: 'ack', id: m.id });
     if (ex) return;
     m.mine = false; m.peer = S.pair?.peerId || ''; await DB.putMsg(m); addBubble(m);
-    incomingAlert(m.kind === 'voice' ? '🎤 Ovozli xabar' : m.text.slice(0, 140));
-    if (m.kind === 'voice') pruneStorage();
+    incomingAlert(m.kind === 'voice' ? '🎤 Ovozli xabar' : m.kind === 'image' ? '🖼 Rasm' : m.text.slice(0, 140));
+    if (m.blob) pruneStorage();
   }
   async function onMsg(e) {
     S.lastRx = Date.now();
@@ -492,17 +522,13 @@
     switch (m.t) {
       case 'hello': await onHello(m); break;
       case 'msg': receive({ id: String(m.id), kind: 'text', text: String(m.text), ts: +m.ts || Date.now() }); break;
-      case 'vs': S.rx = { id: String(m.id), mime: m.mime, dur: +m.dur || 0, ts: +m.ts || Date.now(), chunks: [] }; break;
-      case 've': if (S.rx && S.rx.id === m.id) { const r = S.rx; S.rx = null; receive({ id: r.id, kind: 'voice', blob: new Blob(r.chunks, { type: r.mime || 'audio/webm' }), mime: r.mime, dur: r.dur, ts: r.ts }); } break;
-      case 'vfull': { let blob = null; try { blob = new Blob([b64d(String(m.b64 || ''))], { type: m.mime || 'audio/webm' }); } catch (_) {}
-        if (blob) receive({ id: String(m.id), kind: 'voice', blob, mime: m.mime, dur: +m.dur || 0, ts: +m.ts || Date.now() }); break; }
+      case 'vs': S.rx = { id: String(m.id), kind: m.kind === 'image' ? 'image' : 'voice', mime: m.mime, dur: +m.dur || 0, w: +m.w || 0, h: +m.h || 0, ts: +m.ts || Date.now(), chunks: [] }; break;
+      case 've': if (S.rx && S.rx.id === m.id) { const r = S.rx; S.rx = null; receive({ id: r.id, kind: r.kind, blob: new Blob(r.chunks, { type: r.mime || 'audio/webm' }), mime: r.mime, dur: r.dur, w: r.w, h: r.h, ts: r.ts }); } break;
+      case 'vfull': { const kind = m.kind === 'image' ? 'image' : 'voice'; let blob = null; try { blob = new Blob([b64d(String(m.b64 || ''))], { type: m.mime || (kind === 'image' ? 'image/jpeg' : 'audio/webm') }); } catch (_) {}
+        if (blob) receive({ id: String(m.id), kind, blob, mime: m.mime, dur: +m.dur || 0, w: +m.w || 0, h: +m.h || 0, ts: +m.ts || Date.now() }); break; }
       case 'ack': { const x = await DB.getMsg(String(m.id)); if (x && x.mine && x.st !== 'ok') { x.st = 'ok'; await DB.putMsg(x); setTick(x); } break; }
-      case 'call': onIncomingCall(m); break;
-      case 'accept': onAccepted(); break;
-      case 'reject': onRejected(m); break;
-      case 'end': onRemoteEnd(); break;
-      case 'offer': onCallOffer(m); break;
-      case 'answer': onCallAnswer(m); break;
+      case 'ring': onRing(m); break;
+      case 'ringok': onRingOk(); break;
       default: break;
     }
   }
@@ -523,109 +549,31 @@
     flushOutbox();
   }
 
-  /* ================= QO'NG'IROQ ================= */
-  let callState = null, callVideo = false, localStream = null, remoteStream = null, callTO = null, callTI = null, callStart = 0;
-  const getMedia = (video) => navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    video: video ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false,
-  });
-  function renderCall(mode) {
-    const c = $('#call'); c.hidden = false;
-    $('#call-name').textContent = S.pair?.name || 'Suhbatdosh'; $('#call-av').textContent = initial(S.pair?.name);
-    $('#call-in').hidden = mode !== 'in'; $('#call-ctl').hidden = mode === 'in';
-    const lv = !!localStream?.getVideoTracks().length;
-    $('#c-cam').hidden = !lv; c.classList.toggle('local', lv); if (lv) $('#local-video').srcObject = localStream;
-    $('#c-mute').classList.remove('off'); $('#c-mute').textContent = '🎙️'; $('#c-cam').classList.remove('off');
-    $('#call-status').textContent = mode === 'out' ? 'Qo‘ng‘iroq qilinmoqda…' : mode === 'in' ? (callVideo ? 'Kiruvchi video qo‘ng‘iroq' : 'Kiruvchi qo‘ng‘iroq') : mode === 'connecting' ? 'Ulanmoqda…' : '';
+  /* ================= CHAQIRISH (🔔) ================= */
+  let ringIn = null, ringInT = null, ringOutT = null;
+  function sendRing() {
+    if (!S.pair) return;
+    if (!S.connected && !(SV.on && SV.authed)) { toast(SV.on ? 'Server bilan aloqa yo‘q' : 'Aloqa yo‘q. Avval qayta ulaning'); return; }
+    sendJSON({ t: 'ring', id: rnd(8), ts: Date.now() });
+    const b = $('#btn-ring'); b.classList.add('ringing'); clearTimeout(ringOutT); ringOutT = setTimeout(() => b.classList.remove('ringing'), 30000);
+    sys('🔔 Chaqirdingiz' + (SV.on && !S.connected && !SV.peerOnline ? ' · u tarmoqda emas, bildirishnoma yuborildi' : ''));
   }
-  function setActive() {
-    if (callState === 'active') return;
-    callState = 'active'; callStart = Date.now(); stopRing(); clearTimeout(callTO); renderCall('active'); updateWake();
-    clearInterval(callTI); const t = () => { $('#call-status').textContent = fmtDur((Date.now() - callStart) / 1000); }; t(); callTI = setInterval(t, 500);
+  function onRing(m) {
+    if (Date.now() - (+m.ts || Date.now()) > 60000) return; // eskirgan chaqiruv
+    ringIn = String(m.id || '1');
+    $('#ring-name').textContent = S.pair?.name || 'Suhbatdosh'; $('#ring-av').textContent = initial(S.pair?.name);
+    $('#ring').hidden = false; startRing();
+    clearTimeout(ringInT); ringInT = setTimeout(() => stopIncoming(false), 30000);
+    if (document.hidden) notify('🔔 ' + (S.pair?.name || 'Suhbatdosh') + ' chaqiryapti', 'Ilovani oching', { tag: 'ring', sticky: true, vibrate: [500, 200, 500, 200, 500] });
   }
-  function cleanupCall() {
-    stopRing(); clearTimeout(callTO); clearInterval(callTI);
-    localStream?.getTracks().forEach((t) => t.stop()); localStream = remoteStream = null;
-    $('#remote-video').srcObject = null; $('#local-video').srcObject = null;
-    if (S.pc) S.pc.getSenders().forEach((s) => { try { if (s.track) S.pc.removeTrack(s); } catch (_) {} });
-    callState = null; callStart = 0;
-    const c = $('#call'); c.hidden = true; c.classList.remove('video', 'local'); updateWake();
+  function stopIncoming(seen) {
+    stopRing(); clearTimeout(ringInT); $('#ring').hidden = true;
+    if (ringIn) sys(seen ? '🔔 Chaqiruv qabul qilindi' : '🔔 O‘tkazib yuborilgan chaqiruv');
+    ringIn = null;
+    navigator.serviceWorker?.getRegistration().then((r) => r?.getNotifications({ tag: 'ring' })).then((l) => (l || []).forEach((n) => n.close())).catch(() => {});
   }
-  const logEnd = () => { if (callStart) sys('📞 Qo‘ng‘iroq · ' + fmtDur((Date.now() - callStart) / 1000)); };
-  async function startCall(video) {
-    if (!S.connected && !(SV.on && SV.authed && SV.peerOnline)) { toast(SV.on ? 'Suhbatdosh hozir tarmoqda emas' : 'Aloqa yo‘q. Avval qayta ulaning'); return; }
-    if (callState) return; if (rec) stopRec(false);
-    try { localStream = await getMedia(video); } catch (_) { toast('Mikrofon' + (video ? '/kamera' : '') + 'ga ruxsat berilmadi'); return; }
-    callState = 'out'; callVideo = video; renderCall('out'); startRing(false);
-    sendJSON({ t: 'call', video });
-    callTO = setTimeout(() => { if (callState === 'out') { sendJSON({ t: 'end' }); sys('📵 Javob berilmadi'); cleanupCall(); } }, 45000);
-  }
-  function onIncomingCall(m) {
-    if (callState === 'out') { // ikkalasi bir vaqtda qo'ng'iroq qildi: kichik ID'li telefon javob beradi
-      if ((SV.on ? SV.uid : S.me.id) < (S.pair?.peerId || '')) { stopRing(); clearTimeout(callTO); callState = 'in'; callVideo = callVideo || !!m.video; acceptCall(); }
-      return;
-    }
-    if (callState) { sendJSON({ t: 'reject', why: 'busy' }); return; }
-    if (rec) stopRec(false);
-    callState = 'in'; callVideo = !!m.video; renderCall('in'); startRing(true);
-    notify('📞 ' + (S.pair?.name || 'LAN Chat'), callVideo ? 'Kiruvchi video qo‘ng‘iroq' : 'Kiruvchi qo‘ng‘iroq', { tag: 'call', sticky: true, vibrate: [300, 150, 300, 150, 300] });
-    callTO = setTimeout(() => { if (callState === 'in') { sys('📵 O‘tkazib yuborilgan qo‘ng‘iroq'); cleanupCall(); } }, 50000);
-  }
-  async function acceptCall() {
-    if (callState !== 'in') return;
-    stopRing(); clearTimeout(callTO);
-    if (!localStream) {
-      try { localStream = await getMedia(callVideo); } catch (_) {
-        try { localStream = await getMedia(false); } catch (__) { sendJSON({ t: 'reject' }); toast('Mikrofonga ruxsat berilmadi'); cleanupCall(); return; }
-      }
-    }
-    callState = 'connecting';
-    if (SV.on && !S.connected) newPC(); // server orqali: qo'ng'iroq uchun alohida to'g'ridan-to'g'ri ulanish
-    localStream.getTracks().forEach((t) => S.pc.addTrack(t, localStream));
-    renderCall('connecting'); sendJSON({ t: 'accept' });
-    callTO = setTimeout(() => { if (callState === 'connecting') { toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); } }, 30000);
-  }
-  function rejectCall() { sendJSON({ t: 'reject' }); cleanupCall(); }
-  async function onAccepted() {
-    if (callState !== 'out') return;
-    clearTimeout(callTO); stopRing(); callState = 'connecting'; renderCall('connecting');
-    callTO = setTimeout(() => { if (callState === 'connecting') { toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); } }, 30000);
-    try {
-      if (SV.on && !S.connected) newPC();
-      localStream.getTracks().forEach((t) => S.pc.addTrack(t, localStream));
-      const o = await S.pc.createOffer(); await S.pc.setLocalDescription({ type: 'offer', sdp: fix(o.sdp) });
-      await gathered(S.pc);
-      sendJSON({ t: 'offer', sdp: S.pc.localDescription.sdp });
-    } catch (e) { console.warn(e); toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); }
-  }
-  async function onCallOffer(m) {
-    try {
-      if (!S.pc) newPC();
-      await S.pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
-      const a = await S.pc.createAnswer(); await S.pc.setLocalDescription({ type: 'answer', sdp: fix(a.sdp) });
-      await gathered(S.pc);
-      sendJSON({ t: 'answer', sdp: S.pc.localDescription.sdp });
-      if (callState === 'connecting') setActive();
-    } catch (e) { console.warn(e); if (callState) { toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); } }
-  }
-  async function onCallAnswer(m) {
-    try { await S.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); if (callState === 'connecting') setActive(); }
-    catch (e) { console.warn(e); if (callState) { toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); } }
-  }
-  function onRejected(m) { if (!callState) return; sys(m?.why === 'busy' ? '📵 Suhbatdosh band' : '📵 Qo‘ng‘iroq rad etildi'); cleanupCall(); }
-  function onRemoteEnd() {
-    if (!callState) return;
-    if (callState === 'in') { sys('📵 O‘tkazib yuborilgan qo‘ng‘iroq'); notify('📵 O‘tkazib yuborilgan qo‘ng‘iroq', S.pair?.name || '', { tag: 'call' }); } else logEnd();
-    cleanupCall();
-  }
-  function endCall(tell) { if (!callState) return; if (tell) sendJSON({ t: 'end' }); logEnd(); cleanupCall(); }
-  function onTrack(e) {
-    if (!remoteStream) remoteStream = new MediaStream();
-    remoteStream.addTrack(e.track);
-    const rv = $('#remote-video'); if (rv.srcObject !== remoteStream) rv.srcObject = remoteStream;
-    if (e.track.kind === 'video') $('#call').classList.add('video');
-    rv.play().catch(() => {});
-  }
+  function ringSeen() { if (!ringIn) return; sendJSON({ t: 'ringok' }); stopIncoming(true); }
+  function onRingOk() { clearTimeout(ringOutT); $('#btn-ring').classList.remove('ringing'); sys('🔔 Eshitildi ✓'); if (navigator.vibrate) navigator.vibrate(60); }
 
   /* ================= SOZLAMALAR ================= */
   async function openSettings() {
@@ -633,7 +581,7 @@
     $('#set-install').hidden = !deferredPrompt;
     $('#settings').hidden = false;
     let used = 0; try { used = (await DB.allMsgs()).reduce((s, m) => s + (m.blob?.size || 0) + (m.text?.length || 0), 0); } catch (_) {}
-    $('#set-storage').textContent = 'Suhbat xotirasi: ' + (used / 1048576).toFixed(1) + ' MB (chegara ' + (STORAGE_LIMIT / 1048576) + ' MB, eski ovozli xabarlar avtomatik o‘chadi)';
+    $('#set-storage').textContent = 'Suhbat xotirasi: ' + (used / 1048576).toFixed(1) + ' MB (chegara ' + (STORAGE_LIMIT / 1048576) + ' MB, eski ovozli xabar va rasmlar avtomatik o‘chadi)';
   }
   function twoTap(btn, label, fn) {
     btn.onclick = () => {
@@ -673,11 +621,11 @@
   $('#btn-mic').onclick = startRec;
   $('#rec-cancel').onclick = () => stopRec(false);
   $('#rec-send').onclick = () => stopRec(true);
-  $('#btn-audio').onclick = () => startCall(false);
-  $('#btn-video').onclick = () => startCall(true);
-  $('#c-accept').onclick = acceptCall; $('#c-reject').onclick = rejectCall; $('#c-end').onclick = () => endCall(true);
-  $('#c-mute').onclick = () => { const t = localStream?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; $('#c-mute').classList.toggle('off', !t.enabled); $('#c-mute').textContent = t.enabled ? '🎙️' : '🔇'; };
-  $('#c-cam').onclick = () => { const t = localStream?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; $('#c-cam').classList.toggle('off', !t.enabled); };
+  $('#btn-ring').onclick = sendRing;
+  $('#ring-ok').onclick = ringSeen;
+  $('#btn-img').onclick = () => $('#img-in').click();
+  $('#img-in').onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; sendImage(f); };
+  $('#viewer').onclick = () => { $('#viewer').hidden = true; $('#viewer-img').removeAttribute('src'); };
 
   $('#btn-settings').onclick = openSettings;
   $('#set-close').onclick = () => { saveNameFrom($('#set-name')); $('#settings').hidden = true; };
@@ -699,9 +647,9 @@
   function svRelay(o) { return SV.authed ? svSend({ t: 'relay', data: o }) : false; }
   async function svTransmit(m) {
     if (m.kind === 'text') { svRelay({ t: 'msg', id: m.id, text: m.text, ts: m.ts }); return; }
-    if (!m.blob) return;
+    if (!m.blob || !SV.peerOnline) return; // rasm/ovoz serverda saqlanmaydi: u tarmoqqa kirganda yuboriladi
     const b64 = b64e(new Uint8Array(await m.blob.arrayBuffer()));
-    svRelay({ t: 'vfull', id: m.id, mime: m.mime, dur: m.dur, ts: m.ts, b64 });
+    svRelay({ t: 'vfull', id: m.id, kind: m.kind, mime: m.mime, dur: m.dur, w: m.w, h: m.h, ts: m.ts, b64 });
   }
   function svArc(m) { if (SV.authed) svSend({ t: 'arc', m: { id: m.id, text: m.text, ts: m.ts } }); }
   async function svArcFlush() { for (const m of await DB.allMsgs()) if (m.mine && m.kind === 'text' && !m.arcOk) svArc(m); }
@@ -724,13 +672,13 @@
     // Avval Wi‑Fi orqali to'g'ridan-to'g'ri: 10 soniya kutadi, bo'lmasa server orqali ishlaydi
     SV.directT = setTimeout(() => {
       if (S.connected) return;
-      if (!callState) closePC();
+      closePC();
       SV.mode = 'relay'; svState(); flushOutbox();
       svScheduleDirect(120000); // keyinroq yana urinib ko'radi
     }, 10000);
   }
   async function svDirectTry() {
-    if (!SV.authed || !SV.peerOnline || S.connected || callState || !SV.partner) return;
+    if (!SV.authed || !SV.peerOnline || S.connected || !SV.partner) return;
     if (SV.noDirect) { SV.mode = 'relay'; svState(); flushOutbox(); return; }
     if (SV.uid > SV.partner.uid) { svFallbackTimer(); return; } // ikkinchi tomon taklif yuboradi
     const pc = newPC();
@@ -743,7 +691,7 @@
     if (!d || SV.noDirect) return;
     try {
       if (d.k === 'offer') {
-        if (S.connected || callState) return;
+        if (S.connected) return;
         const pc = newPC();
         await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
         const a = await pc.createAnswer(); await pc.setLocalDescription({ type: 'answer', sdp: fix(a.sdp) });

@@ -157,3 +157,22 @@ body.sv .sv-only{display:block}
 body.sv .qr-only{display:none}
 .input.code{text-align:center;font-size:24px;letter-spacing:12px;font-weight:700}
 .btn:disabled{opacity:.6}
+
+/* chaqiruv 🔔 */
+#btn-ring.ringing{animation:bell .9s ease-in-out infinite;color:var(--gold1)}
+@keyframes bell{0%,100%{transform:rotate(0)}20%{transform:rotate(-16deg)}40%{transform:rotate(14deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(5deg)}}
+.ring{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(18vh + env(safe-area-inset-top)) 24px calc(40px + env(safe-area-inset-bottom));
+  background:radial-gradient(120% 80% at 50% 20%,#1d2a63 0%,var(--bg0) 70%);color:#fff}
+.ring-center{display:flex;flex-direction:column;align-items:center;gap:14px}
+.ring-pulse{border-radius:50%;animation:pulse 1.6s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #f6cf7a88}100%{box-shadow:0 0 0 34px #f6cf7a00}}
+.ring-name{font-size:26px;font-weight:700}
+.ring-st{color:var(--gold1);font-size:16px}
+.ring-ok{width:100%;max-width:340px;font-size:18px;padding:16px}
+/* rasm */
+.b.pic{padding:4px}
+.b.pic .t{padding:2px 6px 0}
+.b img.ph{display:block;max-width:min(68vw,280px);width:100%;height:auto;border-radius:12px;cursor:zoom-in;background:#ffffff10}
+.img-gone{opacity:.7;font-size:14px;padding:6px}
+.viewer{position:fixed;inset:0;z-index:60;background:#000e;display:flex;align-items:center;justify-content:center}
+.viewer img{max-width:100%;max-height:100%;object-fit:contain}

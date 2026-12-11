@@ -1,4 +1,4 @@
-const CACHE = 'lanchat-v5';
+const CACHE = 'lanchat-v6';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'vendor/qrcode.js', 'vendor/jsQR.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
@@ -29,6 +29,7 @@ self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (_) {}
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     if (list.some((c) => c.visibilityState === 'visible')) return;
-    return self.registration.showNotification(d.title || 'LAN Chat', { body: d.body || 'Yangi xabar', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'msg', renotify: true, vibrate: [120, 60, 120] });
+    const ring = d.tag === 'ring';
+    return self.registration.showNotification(d.title || 'LAN Chat', { body: d.body || 'Yangi xabar', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: ring ? 'ring' : 'msg', renotify: true, requireInteraction: ring, vibrate: ring ? [600, 200, 600, 200, 600, 200, 600] : [120, 60, 120] });
   }));
 });

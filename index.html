@@ -22,6 +22,7 @@
     <input id="home-name" class="input" type="text" maxlength="24" placeholder="Ismingiz" autocomplete="off">
     <button id="home-host" class="btn primary">📡 Mezbon bo'lish</button>
     <button id="home-scan" class="btn">📷 Ulanish (QR skaner)</button>
+    <button id="home-kod" class="btn">🔑 Kod orqali ulanish</button>
     <button id="home-install" class="btn ghost" hidden>📲 Ekranga qo'shish</button>
     <p id="home-hint" class="hint"></p>
   </div>
@@ -34,8 +35,9 @@
     <div class="bar-title">Ulanish</div>
   </header>
   <div class="tabs">
-    <button id="tab-show" class="tab">QR ko'rsatish</button>
+    <button id="tab-show" class="tab">QR kod</button>
     <button id="tab-scan" class="tab">Skanerlash</button>
+    <button id="tab-kod" class="tab">Kod</button>
   </div>
 
   <div id="pane-show" class="pane card">
@@ -54,6 +56,23 @@
       <textarea id="paste-input" rows="3" placeholder="Boshqa telefonda «Kodni nusxalash» orqali olingan kod"></textarea>
       <button id="paste-ok" class="btn small">Qabul qilish</button>
     </details>
+  </div>
+
+  <div id="pane-kod" class="pane card kod">
+    <p class="ctext">Kamera kerak emas. Kodni nusxalab, boshqa telefonga istalgan yo'l bilan yuboring (Telegram, SMS va h.k.).</p>
+    <button id="kod-make" class="btn primary">🔑 Kod yaratish</button>
+    <div id="kod-mybox" class="kod-box" hidden>
+      <span class="kod-label">Sizning kodingiz</span>
+      <textarea id="kod-my" rows="4" readonly></textarea>
+      <div class="row"><button id="kod-copy" class="btn small primary">📋 Nusxalash</button><button id="kod-share" class="btn small">📤 Yuborish</button></div>
+    </div>
+    <div class="kod-box">
+      <span class="kod-label">Boshqa telefondan kelgan kod</span>
+      <textarea id="kod-in" rows="4" placeholder="Kodni shu yerga qo'ying"></textarea>
+      <button id="kod-ok" class="btn small primary">✅ Qabul qilish</button>
+    </div>
+    <p class="state"><i class="dot wait"></i><span id="kod-state">Ulanish kutilmoqda…</span></p>
+    <p class="muted kod-help">1‑telefon «Kod yaratish»ni bosib, kodini yuboradi. 2‑telefon uni qo'yib «Qabul qilish»ni bosadi va o'z javob kodini qaytarib yuboradi. 1‑telefon javobni qo'yib «Qabul qilish»ni bosadi. Keyingi safar javob kodi shart emas.</p>
   </div>
 </section>
 
@@ -75,6 +94,7 @@
     <div class="row">
       <button id="re-host" class="btn small primary">📡 Kod ko'rsatish</button>
       <button id="re-scan" class="btn small">📷 Skanerlash</button>
+      <button id="re-kod" class="btn small">🔑 Kod</button>
     </div>
   </div>
 

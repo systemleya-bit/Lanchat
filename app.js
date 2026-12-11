@@ -234,9 +234,17 @@
   function openConnect(which) { screen('connect'); setTab(which); }
   function setTab(which) {
     tab = which;
-    $('#tab-show').classList.toggle('on', which === 'show'); $('#tab-scan').classList.toggle('on', which === 'scan');
-    $('#pane-show').classList.toggle('on', which === 'show'); $('#pane-scan').classList.toggle('on', which === 'scan');
-    if (which === 'scan') startScan(); else { stopScan(); if (!S.myCode && !S.pc) hostStart().catch(fatal); }
+    for (const k of ['show', 'scan', 'kod']) { $('#tab-' + k).classList.toggle('on', which === k); $('#pane-' + k).classList.toggle('on', which === k); }
+    if (which === 'scan') startScan();
+    else { stopScan(); if (which === 'show' && !S.myCode && !S.pc) hostStart().catch(fatal); }
+    renderKod();
+  }
+  // «Kod» bo'limi: kamerasiz ulanish (kodni nusxalab yuborish)
+  function renderKod() {
+    $('#kod-my').value = S.myCode || '';
+    $('#kod-mybox').hidden = !S.myCode;
+    $('#kod-make').hidden = !!(S.myCode || S.pc);
+    $('#kod-state').textContent = $('#show-state').textContent;
   }
   function showCode(code, text, state) {
     S.myCode = code || '';
@@ -245,6 +253,7 @@
     $('#qr-copy').hidden = !code;
     $('#show-text').innerHTML = text || '';
     $('#show-state').textContent = state || 'Ulanish kutilmoqda…';
+    renderKod();
   }
   function fatal(e) { console.error(e); toast('Xatolik: ' + (e && e.message || e)); }
 
@@ -268,7 +277,7 @@
     const pc = newPC(); S.role = 'guest';
     await pc.setRemoteDescription({ type: 'offer', sdp });
     const a = await pc.createAnswer(); await pc.setLocalDescription({ type: 'answer', sdp: fix(a.sdp) });
-    setTab('show'); showCode('', '', 'Ulanmoqda…');
+    if (tab !== 'kod') setTab('show'); showCode('', '', 'Ulanmoqda…');
     await gathered(pc);
     if (S.pc !== pc || S.connected) return;
     showCode(await pack('a', pc.localDescription.sdp),
@@ -282,7 +291,7 @@
       const o = await pc.createOffer(); await pc.setLocalDescription({ type: 'offer', sdp: fix(o.sdp) });
     }
     await S.pc.setRemoteDescription({ type: 'answer', sdp });
-    setTab('show'); $('#show-state').textContent = 'Ulanmoqda…';
+    if (tab !== 'kod') setTab('show'); $('#show-state').textContent = 'Ulanmoqda…'; renderKod();
     clearTimeout(S.connTimer); S.connTimer = setTimeout(() => { if (!S.connected) connFailed(); }, 20000);
   }
   function connFailed() {
@@ -619,6 +628,16 @@
   $('#home-scan').onclick = () => { saveNameFrom($('#home-name')); prepare(); openConnect('scan'); };
   $('#tab-show').onclick = () => setTab('show');
   $('#tab-scan').onclick = () => { prepare(); setTab('scan'); };
+  $('#tab-kod').onclick = () => setTab('kod');
+  $('#home-kod').onclick = () => { saveNameFrom($('#home-name')); prepare(); openConnect('kod'); };
+  $('#re-kod').onclick = () => { closePC(); S.role = null; S.myCode = ''; prepare(); openConnect('kod'); };
+  $('#kod-make').onclick = () => { $('#kod-make').hidden = true; hostStart().catch(fatal); };
+  $('#kod-copy').onclick = () => $('#qr-copy').click();
+  $('#kod-share').onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ text: S.myCode }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    $('#qr-copy').click();
+  };
+  $('#kod-ok').onclick = async () => { const v = $('#kod-in').value; if (v.trim() && await handleCode(v)) $('#kod-in').value = ''; };
   $('#conn-back').onclick = leaveConnect;
   $('#re-host').onclick = () => { closePC(); S.myCode = ''; openConnect('show'); };
   $('#re-scan').onclick = () => { closePC(); S.role = null; S.myCode = ''; prepare(); openConnect('scan'); };

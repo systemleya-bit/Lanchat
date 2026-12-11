@@ -150,3 +150,10 @@ h1{font-size:28px;letter-spacing:.2px}
 .kod-box .row{display:flex;gap:8px}
 .kod .state{align-self:center}
 .kod-help{text-align:center}
+
+/* server rejimi */
+.sv-only{display:none}
+body.sv .sv-only{display:block}
+body.sv .qr-only{display:none}
+.input.code{text-align:center;font-size:24px;letter-spacing:12px;font-weight:700}
+.btn:disabled{opacity:.6}

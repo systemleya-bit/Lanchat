@@ -1,0 +1,12 @@
+{
+  "name": "lanchat-server",
+  "version": "2.0.0",
+  "private": true,
+  "description": "LAN Chat server (Termux)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "web-push": "^3.6.7",
+    "ws": "^8.18.0"
+  }
+}

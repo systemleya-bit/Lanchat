@@ -28,6 +28,31 @@
   </div>
 </section>
 
+<!-- ===== KIRISH (server rejimi) ===== -->
+<section id="scr-login" class="screen">
+  <div class="home card">
+    <div class="logo">💬</div>
+    <h1>LAN Chat</h1>
+    <p class="sub">Ismingiz va 4 xonali kodingizni kiriting.<br>Birinchi marta bo'lsa, akkaunt shu bilan ochiladi.</p>
+    <input id="lg-name" class="input" type="text" maxlength="24" placeholder="Ismingiz" autocomplete="off">
+    <input id="lg-code" class="input code" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="• • • •" autocomplete="off">
+    <button id="lg-go" class="btn primary">Kirish</button>
+    <p id="lg-msg" class="hint"></p>
+  </div>
+</section>
+
+<section id="scr-partner" class="screen">
+  <div class="home card">
+    <div class="logo">🤝</div>
+    <h1>Suhbatdosh</h1>
+    <p class="sub">Kim bilan gaplashasiz? Uning ismini yozing.<br>U ham shu ilovaga bir marta kirgan bo'lishi kerak.</p>
+    <input id="pt-name" class="input" type="text" maxlength="24" placeholder="Suhbatdosh ismi" autocomplete="off">
+    <button id="pt-go" class="btn primary">Qo'shish</button>
+    <p id="pt-msg" class="hint"></p>
+    <button id="pt-out" class="btn ghost">Chiqish</button>
+  </div>
+</section>
+
 <!-- ===== 2. ULANISH OYNASI ===== -->
 <section id="scr-connect" class="screen">
   <header class="bar">
@@ -136,11 +161,13 @@
 <div id="settings" class="modal" hidden>
   <div class="sheet">
     <div class="sheet-head"><h2>Sozlamalar</h2><button id="set-close" class="icon-btn" aria-label="Yopish">✕</button></div>
-    <label class="field"><span>Ismingiz</span><input id="set-name" class="input" type="text" maxlength="24"></label>
+    <label class="field qr-only"><span>Ismingiz</span><input id="set-name" class="input" type="text" maxlength="24"></label>
     <label class="switch"><span>Ekranni yoqiq ushlash<small>Chat ochiq turganda ekran o'chmaydi, aloqa uzilmaydi</small></span><input id="set-wake" type="checkbox"><i></i></label>
     <p id="set-storage" class="muted"></p>
     <button id="set-install" class="btn small" hidden>📲 Ekranga qo'shish</button>
-    <button id="set-repair" class="btn small">🔗 Yangi telefon bilan juftlash</button>
+    <button id="set-repair" class="btn small qr-only">🔗 Yangi telefon bilan juftlash</button>
+    <button id="set-partner" class="btn small sv-only">🤝 Suhbatdoshni almashtirish</button>
+    <button id="set-logout" class="btn small sv-only">🚪 Chiqish</button>
     <button id="set-clear" class="btn small danger">🗑 Suhbat tarixini tozalash</button>
   </div>
 </div>

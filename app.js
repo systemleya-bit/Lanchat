@@ -159,7 +159,8 @@
   }
   function newPC() {
     closePC();
-    const pc = new RTCPeerConnection({ iceServers: [], certificates: [S.me.cert] }); // faqat lokal tarmoq
+    // QR rejimida faqat lokal tarmoq; server rejimida STUN ham (baribir avval Wi-Fi manzillari sinab ko'riladi)
+    const pc = new RTCPeerConnection({ iceServers: SV.on ? SV.ice : [], certificates: [S.me.cert] });
     S.pc = pc;
     const dc = pc.createDataChannel('lc', { negotiated: true, id: 0, ordered: true });
     dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = 256 * 1024; S.dc = dc;
@@ -183,9 +184,14 @@
       pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
     });
   }
-  const sendJSON = (o) => { if (S.dc && S.dc.readyState === 'open') { try { S.dc.send(JSON.stringify(o)); return true; } catch (_) {} } return false; };
+  const sendJSON = (o) => {
+    if (S.dc && S.dc.readyState === 'open') { try { S.dc.send(JSON.stringify(o)); return true; } catch (_) {} }
+    if (SV.on && o.t !== 'p' && o.t !== 'hello') return svRelay(o);
+    return false;
+  };
 
   function setPeerState(k) {
+    if (SV.on) return svState(k === 'ok' ? 'direct' : k === 'weak' ? 'weak' : null);
     const dot = $('#peer-dot'), t = $('#peer-st');
     dot.className = 'dot' + (k === 'ok' ? '' : k === 'weak' ? ' wait' : ' off');
     t.textContent = k === 'ok' ? 'Ulangan' : k === 'weak' ? 'Aloqa beqaror…' : 'Ulanmagan';
@@ -196,13 +202,14 @@
     S.connected = true; S.helloOk = false; clearTimeout(S.connTimer); stopScan();
     try { S.pendingTpl = makeTpl(S.pc.remoteDescription.sdp); } catch (_) { S.pendingTpl = null; }
     S.lastRx = Date.now(); startHB();
-    sendJSON({ t: 'hello', id: S.me.id, name: S.me.name });
+    sendJSON({ t: 'hello', id: SV.on ? SV.uid : S.me.id, name: SV.on ? SV.name : S.me.name });
     try { navigator.storage?.persist?.(); } catch (_) {}
   }
   function onLost() {
     if (!S.connected) return;
     S.connected = false; S.helloOk = false; stopHB(); closePC(); S.role = null;
     if (callState) { sys('📵 Aloqa uzilgani sababli qo‘ng‘iroq tugadi'); cleanupCall(); }
+    if (SV.on) { svState(null); renderStatuses(); svScheduleDirect(4000); return; }
     setPeerState('off'); renderStatuses();
     notify('LAN Chat', 'Aloqa uzildi', { tag: 'conn' });
   }
@@ -296,6 +303,7 @@
   }
   function connFailed() {
     if (S.connected) return;
+    if (SV.on) { closePC(); return; } // server rejimida zaxira yo'l bor
     closePC(); S.role = null; S.myCode = '';
     showCode('', 'Ulanib bo‘lmadi. Ikkala telefon <b>bir Wi‑Fi</b>’dami? Mobil internetni o‘chirib ko‘ring. Ishxona routerida «AP / Client isolation» yoqilgan bo‘lsa, telefonlar bir-birini ko‘rmaydi.', 'Ulanmadi');
     $('#qr-empty').hidden = false; $('#qr-empty').innerHTML = '<button class="btn small" id="retry">Qaytadan</button>';
@@ -364,7 +372,7 @@
   const scrollDown = () => { msgsEl.scrollTop = msgsEl.scrollHeight; };
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function sys(text) { const stick = atBottom(); msgsEl.append(el('div', 'sys', text)); if (stick) scrollDown(); }
-  const tick = (m) => (m.mine ? (m.st === 'ok' ? ' ✓✓' : S.connected ? ' ✓' : ' 🕓') : '');
+  const tick = (m) => (m.mine ? (m.st === 'ok' ? ' ✓✓' : (S.connected || (SV.on && SV.authed)) ? ' ✓' : ' 🕓') : '');
   function bubble(m) {
     const day = fmtDay(m.ts); if (day !== lastDay) { lastDay = day; msgsEl.append(el('div', 'day', day)); }
     const b = el('div', 'b ' + (m.mine ? 'mi' : 'th')); b.dataset.id = m.id;
@@ -410,7 +418,8 @@
   /* yuborish (navbat bilan) */
   function queue(fn) { sendQ = sendQ.then(fn).catch((e) => console.warn('send', e)); return sendQ; }
   async function transmit(m) {
-    const dc = S.dc; if (!S.helloOk || !dc || dc.readyState !== 'open') return;
+    const dc = S.dc;
+    if (!S.helloOk || !dc || dc.readyState !== 'open') { if (SV.on && SV.authed) await svTransmit(m); return; }
     if (m.kind === 'text') { sendJSON({ t: 'msg', id: m.id, text: m.text, ts: m.ts }); return; }
     if (!m.blob) return;
     const buf = await m.blob.arrayBuffer();
@@ -430,6 +439,7 @@
   async function newOwnMsg(m) {
     m.id = S.me.id + '-' + Date.now().toString(36) + rnd(4); m.mine = true; m.st = 'wait'; m.ts = Date.now(); m.peer = S.pair?.peerId || '';
     await DB.putMsg(m); addBubble(m); queue(() => transmit(m));
+    if (SV.on && m.kind === 'text') svArc(m);
     if (m.kind === 'voice') pruneStorage();
   }
   function sendText() {
@@ -484,6 +494,8 @@
       case 'msg': receive({ id: String(m.id), kind: 'text', text: String(m.text), ts: +m.ts || Date.now() }); break;
       case 'vs': S.rx = { id: String(m.id), mime: m.mime, dur: +m.dur || 0, ts: +m.ts || Date.now(), chunks: [] }; break;
       case 've': if (S.rx && S.rx.id === m.id) { const r = S.rx; S.rx = null; receive({ id: r.id, kind: 'voice', blob: new Blob(r.chunks, { type: r.mime || 'audio/webm' }), mime: r.mime, dur: r.dur, ts: r.ts }); } break;
+      case 'vfull': { let blob = null; try { blob = new Blob([b64d(String(m.b64 || ''))], { type: m.mime || 'audio/webm' }); } catch (_) {}
+        if (blob) receive({ id: String(m.id), kind: 'voice', blob, mime: m.mime, dur: +m.dur || 0, ts: +m.ts || Date.now() }); break; }
       case 'ack': { const x = await DB.getMsg(String(m.id)); if (x && x.mine && x.st !== 'ok') { x.st = 'ok'; await DB.putMsg(x); setTick(x); } break; }
       case 'call': onIncomingCall(m); break;
       case 'accept': onAccepted(); break;
@@ -505,7 +517,8 @@
     S.helloOk = true;
     if (curScreen !== 'chat' || changed) { if (changed) await renderAll(); }
     stopScan(); S.myCode = ''; $('#qr-empty').innerHTML = '<i class="spinner"></i>';
-    screen('chat'); setPeerState('ok'); sys('Ulandi ✓'); renderStatuses();
+    if (SV.on) { clearTimeout(SV.directT); SV.mode = 'direct'; }
+    screen('chat'); setPeerState('ok'); if (!SV.on) sys('Ulandi ✓'); renderStatuses();
     if (navigator.vibrate) navigator.vibrate(80);
     flushOutbox();
   }
@@ -540,7 +553,7 @@
   }
   const logEnd = () => { if (callStart) sys('📞 Qo‘ng‘iroq · ' + fmtDur((Date.now() - callStart) / 1000)); };
   async function startCall(video) {
-    if (!S.connected) { toast('Aloqa yo‘q. Avval qayta ulaning'); return; }
+    if (!S.connected && !(SV.on && SV.authed && SV.peerOnline)) { toast(SV.on ? 'Suhbatdosh hozir tarmoqda emas' : 'Aloqa yo‘q. Avval qayta ulaning'); return; }
     if (callState) return; if (rec) stopRec(false);
     try { localStream = await getMedia(video); } catch (_) { toast('Mikrofon' + (video ? '/kamera' : '') + 'ga ruxsat berilmadi'); return; }
     callState = 'out'; callVideo = video; renderCall('out'); startRing(false);
@@ -549,7 +562,7 @@
   }
   function onIncomingCall(m) {
     if (callState === 'out') { // ikkalasi bir vaqtda qo'ng'iroq qildi: kichik ID'li telefon javob beradi
-      if (S.me.id < (S.pair?.peerId || '')) { stopRing(); clearTimeout(callTO); callState = 'in'; callVideo = callVideo || !!m.video; acceptCall(); }
+      if ((SV.on ? SV.uid : S.me.id) < (S.pair?.peerId || '')) { stopRing(); clearTimeout(callTO); callState = 'in'; callVideo = callVideo || !!m.video; acceptCall(); }
       return;
     }
     if (callState) { sendJSON({ t: 'reject', why: 'busy' }); return; }
@@ -567,23 +580,30 @@
       }
     }
     callState = 'connecting';
+    if (SV.on && !S.connected) newPC(); // server orqali: qo'ng'iroq uchun alohida to'g'ridan-to'g'ri ulanish
     localStream.getTracks().forEach((t) => S.pc.addTrack(t, localStream));
     renderCall('connecting'); sendJSON({ t: 'accept' });
+    callTO = setTimeout(() => { if (callState === 'connecting') { toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); } }, 30000);
   }
   function rejectCall() { sendJSON({ t: 'reject' }); cleanupCall(); }
   async function onAccepted() {
     if (callState !== 'out') return;
     clearTimeout(callTO); stopRing(); callState = 'connecting'; renderCall('connecting');
+    callTO = setTimeout(() => { if (callState === 'connecting') { toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); } }, 30000);
     try {
+      if (SV.on && !S.connected) newPC();
       localStream.getTracks().forEach((t) => S.pc.addTrack(t, localStream));
       const o = await S.pc.createOffer(); await S.pc.setLocalDescription({ type: 'offer', sdp: fix(o.sdp) });
+      await gathered(S.pc);
       sendJSON({ t: 'offer', sdp: S.pc.localDescription.sdp });
     } catch (e) { console.warn(e); toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); }
   }
   async function onCallOffer(m) {
     try {
+      if (!S.pc) newPC();
       await S.pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
       const a = await S.pc.createAnswer(); await S.pc.setLocalDescription({ type: 'answer', sdp: fix(a.sdp) });
+      await gathered(S.pc);
       sendJSON({ t: 'answer', sdp: S.pc.localDescription.sdp });
       if (callState === 'connecting') setActive();
     } catch (e) { console.warn(e); if (callState) { toast('Qo‘ng‘iroqni ulab bo‘lmadi'); endCall(true); } }
@@ -670,6 +690,210 @@
   });
   twoTap($('#set-clear'), '🗑 Suhbat tarixini tozalash', async () => { await DB.clearMsgs(); await renderAll(); $('#settings').hidden = true; toast('Tarix tozalandi'); });
 
+
+  /* ================= SERVER REJIMI (uydagi Termux server) ================= */
+  const SV = { on: false, ws: null, uid: '', name: '', token: '', partner: null, peerOnline: false, authed: false, kicked: false,
+    ice: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }],
+    vapid: null, directT: null, tryT: null, mode: '', retry: 0, pending: null, noDirect: false };
+  const svSend = (o) => { if (SV.ws && SV.ws.readyState === 1) { try { SV.ws.send(JSON.stringify(o)); return true; } catch (_) {} } return false; };
+  function svRelay(o) { return SV.authed ? svSend({ t: 'relay', data: o }) : false; }
+  async function svTransmit(m) {
+    if (m.kind === 'text') { svRelay({ t: 'msg', id: m.id, text: m.text, ts: m.ts }); return; }
+    if (!m.blob) return;
+    const b64 = b64e(new Uint8Array(await m.blob.arrayBuffer()));
+    svRelay({ t: 'vfull', id: m.id, mime: m.mime, dur: m.dur, ts: m.ts, b64 });
+  }
+  function svArc(m) { if (SV.authed) svSend({ t: 'arc', m: { id: m.id, text: m.text, ts: m.ts } }); }
+  async function svArcFlush() { for (const m of await DB.allMsgs()) if (m.mine && m.kind === 'text' && !m.arcOk) svArc(m); }
+
+  function svState(k) {
+    const dot = $('#peer-dot'), t = $('#peer-st'); $('#offline').hidden = true;
+    let cls = ' off', txt = 'Server bilan aloqa yo‘q';
+    if (SV.authed) {
+      if (S.connected) { cls = k === 'weak' ? ' wait' : ''; txt = k === 'weak' ? 'Aloqa beqaror…' : 'Ulangan · to‘g‘ridan-to‘g‘ri'; }
+      else if (!SV.peerOnline) { txt = 'Tarmoqda emas · xabarlar keyin yetkaziladi'; }
+      else if (SV.mode === 'trying') { cls = ' wait'; txt = 'Ulanmoqda…'; }
+      else { cls = ''; txt = 'Ulangan · server orqali'; }
+    }
+    dot.className = 'dot' + cls; t.textContent = txt;
+  }
+  function svScheduleDirect(ms) { clearTimeout(SV.tryT); SV.tryT = setTimeout(() => svDirectTry().catch((e) => console.warn(e)), ms); }
+  function svFallbackTimer() {
+    SV.mode = 'trying'; svState();
+    clearTimeout(SV.directT);
+    // Avval Wi‑Fi orqali to'g'ridan-to'g'ri: 10 soniya kutadi, bo'lmasa server orqali ishlaydi
+    SV.directT = setTimeout(() => {
+      if (S.connected) return;
+      if (!callState) closePC();
+      SV.mode = 'relay'; svState(); flushOutbox();
+      svScheduleDirect(120000); // keyinroq yana urinib ko'radi
+    }, 10000);
+  }
+  async function svDirectTry() {
+    if (!SV.authed || !SV.peerOnline || S.connected || callState || !SV.partner) return;
+    if (SV.noDirect) { SV.mode = 'relay'; svState(); flushOutbox(); return; }
+    if (SV.uid > SV.partner.uid) { svFallbackTimer(); return; } // ikkinchi tomon taklif yuboradi
+    const pc = newPC();
+    const o = await pc.createOffer(); await pc.setLocalDescription({ type: 'offer', sdp: fix(o.sdp) });
+    svFallbackTimer();
+    await gathered(pc); if (S.pc !== pc || S.connected) return;
+    svSend({ t: 'signal', data: { k: 'offer', sdp: pc.localDescription.sdp } });
+  }
+  async function svOnSignal(d) {
+    if (!d || SV.noDirect) return;
+    try {
+      if (d.k === 'offer') {
+        if (S.connected || callState) return;
+        const pc = newPC();
+        await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+        const a = await pc.createAnswer(); await pc.setLocalDescription({ type: 'answer', sdp: fix(a.sdp) });
+        if (SV.mode !== 'trying') svFallbackTimer();
+        await gathered(pc); if (S.pc !== pc || S.connected) return;
+        svSend({ t: 'signal', data: { k: 'answer', sdp: pc.localDescription.sdp } });
+      } else if (d.k === 'answer' && S.pc && S.pc.signalingState === 'have-local-offer') {
+        await S.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp });
+      }
+    } catch (e) { console.warn('signal', e); }
+  }
+  async function svSetPartner(p) {
+    SV.partner = p || null;
+    if (!p) { S.pair = null; await DB.set('pair', null); if (SV.authed) { screen('partner'); $('#pt-name').focus(); } return; }
+    const changed = S.pair?.peerId !== p.uid;
+    S.pair = { peerId: p.uid, name: p.name, tpl: null }; await DB.set('pair', S.pair);
+    peerHeader(); if (changed || curScreen !== 'chat') await renderAll();
+    SV.peerOnline = !!p.online;
+    if (curScreen !== 'chat') screen('chat');
+    svState();
+    if (SV.peerOnline) { svScheduleDirect(300); flushOutbox(); }
+  }
+  async function svRestore(msgs) {
+    let n = 0;
+    for (const a of msgs || []) {
+      if (!a || !a.id || await DB.getMsg(a.id)) continue;
+      await DB.putMsg({ id: a.id, kind: 'text', text: String(a.text || ''), ts: +a.ts || Date.now(), mine: a.from === SV.uid, st: 'ok', arcOk: true, peer: a.from === SV.uid ? a.to : a.from });
+      n++;
+    }
+    await renderAll(); toast('Yozishmalar qayta tiklandi: ' + n + ' ta');
+  }
+  const u8FromB64 = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+  async function svPushSub() {
+    try {
+      if (!SV.vapid || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8FromB64(SV.vapid) });
+      svSend({ t: 'push', sub: sub.toJSON() });
+    } catch (e) { console.warn('push', e); }
+  }
+  async function svOnMsg(m) {
+    switch (m.t) {
+      case 'login':
+        if (!m.ok) {
+          SV.authed = false; SV.pending = null; $('#lg-go').disabled = false;
+          if (m.relogin) { SV.token = ''; await DB.set('session', null); screen('login'); }
+          $('#lg-msg').textContent = m.err || 'Kirib bo‘lmadi'; svState(); return;
+        }
+        SV.authed = true; SV.uid = m.uid; SV.name = m.name; SV.token = m.token; SV.pending = null; SV.vapid = m.vapid || SV.vapid;
+        $('#lg-go').disabled = false; $('#lg-msg').textContent = ''; $('#lg-code').value = '';
+        await DB.set('session', { token: m.token, uid: m.uid, name: m.name });
+        await svSetPartner(m.partner);
+        svArcFlush(); svPushSub();
+        break;
+      case 'partner': await svSetPartner(m.partner); break;
+      case 'pair': $('#pt-go').disabled = false; if (!m.ok) $('#pt-msg').textContent = m.err || 'Bo‘lmadi'; else $('#pt-msg').textContent = ''; break;
+      case 'presence':
+        if (!SV.partner || m.uid !== SV.partner.uid) break;
+        SV.peerOnline = !!m.online; svState();
+        if (SV.peerOnline) { svScheduleDirect(400); flushOutbox(); }
+        break;
+      case 'signal': svOnSignal(m.data); break;
+      case 'relay': if (m.data) onMsg({ data: JSON.stringify(m.data) }); break;
+      case 'arcok': { const x = await DB.getMsg(String(m.id)); if (x && !x.arcOk) { x.arcOk = true; await DB.putMsg(x); } break; }
+      case 'restore': svRestore(m.msgs); break;
+      case 'kicked': SV.kicked = true; SV.authed = false; toast('Bu akkauntga boshqa qurilmadan kirildi', 6000); svState(); break;
+      default: break;
+    }
+  }
+  function svConnect() {
+    if (SV.kicked || (SV.ws && SV.ws.readyState < 2)) return;
+    const ws = SV.ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    ws.onopen = () => {
+      SV.retry = 0;
+      if (SV.token) svSend({ t: 'login', token: SV.token });
+      else if (SV.pending) svSend(Object.assign({ t: 'login' }, SV.pending));
+    };
+    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (_) { return; } svOnMsg(m); };
+    ws.onclose = () => {
+      if (SV.ws !== ws) return;
+      SV.authed = false; SV.peerOnline = false; svState(); renderStatuses();
+      if (!SV.kicked) setTimeout(svConnect, Math.min(15000, 1000 * 2 ** Math.min(SV.retry++, 4)));
+    };
+  }
+  /* soat 9:00 va 21:00 da telefondagi hamma ma'lumot o'chadi, kirish oynasiga qaytadi */
+  function lastBoundary(now = Date.now()) {
+    const d = new Date(now); let best = 0;
+    for (const off of [0, -1]) for (const h of [9, 21]) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + off, h, 0, 0, 0).getTime(); if (x <= now && x > best) best = x; }
+    return best;
+  }
+  async function wipeNow() {
+    try { await DB.clearMsgs(); } catch (_) {}
+    await DB.set('pair', null); await DB.set('session', null); await DB.set('seen', Date.now());
+    try { const reg = await navigator.serviceWorker?.getRegistration(); (await reg?.getNotifications() || []).forEach((n) => n.close()); } catch (_) {}
+    try { SV.ws && SV.ws.close(); } catch (_) {}
+    location.reload();
+  }
+  async function wipeCheck() {
+    const seen = await DB.get('seen');
+    if (seen && seen < lastBoundary()) { await wipeNow(); return true; }
+    await DB.set('seen', Date.now()); return false;
+  }
+  async function svDetect() {
+    if (location.protocol === 'file:') return false;
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch('api/info', { cache: 'no-store', signal: ctl.signal }); clearTimeout(t);
+      if (r.ok) { const j = await r.json(); if (j && j.lanchat) { SV.vapid = j.vapid || null; await DB.set('svmode', true); return true; } }
+    } catch (_) {}
+    return !!(await DB.get('svmode'));
+  }
+  async function svBoot() {
+    document.body.classList.add('sv');
+    if (/[?&]nodirect/.test(location.search)) SV.noDirect = true; // sinov uchun
+    if (await wipeCheck()) return;
+    setInterval(() => { wipeCheck(); }, 20000);
+    const ses = await DB.get('session');
+    S.pair = await DB.get('pair') || null;
+    if (ses?.token) {
+      SV.token = ses.token; SV.uid = ses.uid; SV.name = ses.name;
+      if (S.pair) { SV.partner = { uid: S.pair.peerId, name: S.pair.name }; peerHeader(); await renderAll(); screen('chat'); } else screen('partner');
+    } else screen('login');
+    svState(); svConnect();
+    setInterval(() => { svSend({ t: 'ping' }); }, 15000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      if (!SV.ws || SV.ws.readyState > 1) svConnect();
+      else if (SV.authed && SV.peerOnline && !S.connected && SV.mode !== 'trying') svScheduleDirect(500);
+    });
+  }
+  $('#lg-go').onclick = async () => {
+    const name = $('#lg-name').value.trim(), code = $('#lg-code').value.trim();
+    if (!name) { $('#lg-msg').textContent = 'Ismingizni yozing'; return; }
+    if (!/^\d{4}$/.test(code)) { $('#lg-msg').textContent = 'Kod 4 ta raqamdan iborat bo‘lsin'; return; }
+    $('#lg-go').disabled = true; $('#lg-msg').textContent = 'Kirilmoqda…';
+    prepare();
+    SV.pending = { name, code }; SV.kicked = false;
+    if (!svSend(Object.assign({ t: 'login' }, SV.pending))) svConnect();
+    setTimeout(() => { if (!SV.authed && SV.pending) { $('#lg-go').disabled = false; $('#lg-msg').textContent = 'Serverga ulanib bo‘lmadi. Internetni tekshiring.'; } }, 10000);
+  };
+  $('#lg-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#lg-go').click(); });
+  $('#pt-go').onclick = () => {
+    const name = $('#pt-name').value.trim(); if (!name) return;
+    $('#pt-msg').textContent = ''; $('#pt-go').disabled = true;
+    if (!svSend({ t: 'pair', name })) { $('#pt-go').disabled = false; $('#pt-msg').textContent = 'Server bilan aloqa yo‘q'; }
+  };
+  $('#pt-out').onclick = () => wipeNow();
+  twoTap($('#set-logout'), '🚪 Chiqish', () => wipeNow());
+  $('#set-partner').onclick = () => { $('#settings').hidden = true; screen('partner'); };
+
   /* ================= PWA ================= */
   let deferredPrompt = null;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -683,13 +907,15 @@
   /* ================= ISHGA TUSHIRISH ================= */
   (async () => {
     S.set = Object.assign({ wake: true }, await DB.get('settings') || {});
-    S.pair = await DB.get('pair') || null;
     await loadIdentity();
+    SV.on = await svDetect();
+    if (SV.on) { await svBoot(); autosize(); return; }
+    S.pair = await DB.get('pair') || null;
     $('#home-name').value = S.me.name;
     if (S.pair) { peerHeader(); await renderAll(); screen('chat'); setPeerState('off'); }
     else screen('home');
     autosize();
   })().catch(fatal);
 
-  if (/[?&]debug\b/.test(location.search)) window.__lc = { S, handleCode, getCode: () => S.myCode, DB };
+  if (/[?&]debug\b/.test(location.search)) window.__lc = { S, SV, handleCode, getCode: () => S.myCode, DB, lastBoundary };
 })();

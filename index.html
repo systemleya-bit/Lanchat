@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>LAN Chat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== 1. BOSH OYNA ===== -->
+<section id="scr-home" class="screen">
+  <div class="home">
+    <div class="logo">💬</div>
+    <h1>LAN Chat</h1>
+    <p class="sub">Bir Wi‑Fi'da ikki telefon.<br>Ro'yxatdan o'tish kerak emas.</p>
+    <input id="home-name" class="input" type="text" maxlength="24" placeholder="Ismingiz" autocomplete="off">
+    <button id="home-host" class="btn primary">📡 Mezbon bo'lish</button>
+    <button id="home-scan" class="btn">📷 Ulanish (QR skaner)</button>
+    <button id="home-install" class="btn ghost" hidden>📲 Ekranga qo'shish</button>
+    <p id="home-hint" class="hint"></p>
+  </div>
+</section>
+
+<!-- ===== 2. ULANISH OYNASI ===== -->
+<section id="scr-connect" class="screen">
+  <header class="bar">
+    <button id="conn-back" class="icon-btn" aria-label="Orqaga">←</button>
+    <div class="bar-title">Ulanish</div>
+  </header>
+  <div class="tabs">
+    <button id="tab-show" class="tab">QR ko'rsatish</button>
+    <button id="tab-scan" class="tab">Skanerlash</button>
+  </div>
+
+  <div id="pane-show" class="pane">
+    <div class="qr-card"><canvas id="qr-canvas"></canvas><div id="qr-empty" class="qr-empty"><i class="spinner"></i></div></div>
+    <p id="show-text" class="ctext"></p>
+    <p class="state"><i id="show-dot" class="dot wait"></i><span id="show-state">Ulanish kutilmoqda…</span></p>
+    <button id="qr-copy" class="link-btn">Kodni nusxalash</button>
+  </div>
+
+  <div id="pane-scan" class="pane">
+    <div class="scan-box"><video id="scan-video" playsinline muted></video><div class="scan-frame"></div></div>
+    <p id="scan-text" class="ctext"></p>
+    <p class="state"><i class="dot wait"></i><span id="scan-state">Kamera ochilmoqda…</span></p>
+    <details class="paste">
+      <summary>Kamera ishlamasa: kodni qo'lda kiritish</summary>
+      <textarea id="paste-input" rows="3" placeholder="Boshqa telefonda «Kodni nusxalash» orqali olingan kod"></textarea>
+      <button id="paste-ok" class="btn small">Qabul qilish</button>
+    </details>
+  </div>
+</section>
+
+<!-- ===== 3. CHAT OYNASI ===== -->
+<section id="scr-chat" class="screen">
+  <header class="top">
+    <div class="av" id="peer-av">?</div>
+    <div class="who">
+      <div class="nm" id="peer-name">Suhbatdosh</div>
+      <div class="st"><i id="peer-dot" class="dot"></i><span id="peer-st">Ulangan</span></div>
+    </div>
+    <button id="btn-audio" class="icon-btn" aria-label="Ovozli qo'ng'iroq">📞</button>
+    <button id="btn-video" class="icon-btn" aria-label="Video qo'ng'iroq">🎥</button>
+    <button id="btn-settings" class="icon-btn" aria-label="Sozlamalar">⚙️</button>
+  </header>
+
+  <div id="offline" class="offline" hidden>
+    <span>Aloqa yo'q. Qayta ulanish uchun bir telefon kod ko'rsatadi, ikkinchisi skanerlaydi:</span>
+    <div class="row">
+      <button id="re-host" class="btn small primary">📡 Kod ko'rsatish</button>
+      <button id="re-scan" class="btn small">📷 Skanerlash</button>
+    </div>
+  </div>
+
+  <div id="msgs" class="msgs" aria-live="polite"></div>
+
+  <div id="rec-bar" class="cmp rec" hidden>
+    <button id="rec-cancel" class="icon-btn" aria-label="Bekor qilish">✕</button>
+    <span class="rec-dot"></span><span id="rec-time">0:00</span><span class="rec-label">Yozilmoqda…</span>
+    <button id="rec-send" class="rd" aria-label="Yuborish">➤</button>
+  </div>
+  <form id="composer" class="cmp" autocomplete="off">
+    <textarea id="text-input" rows="1" class="fi" placeholder="Xabar yozing…" enterkeyhint="send"></textarea>
+    <button type="button" id="btn-mic" class="rd" aria-label="Ovozli xabar">🎤</button>
+    <button type="submit" id="btn-send" class="rd" aria-label="Yuborish" hidden>➤</button>
+  </form>
+</section>
+
+<!-- ===== QO'NG'IROQ ===== -->
+<div id="call" class="call" hidden>
+  <video id="remote-video" autoplay playsinline></video>
+  <div class="call-center">
+    <div class="av big" id="call-av">?</div>
+    <div class="call-name" id="call-name"></div>
+    <div class="call-status" id="call-status"></div>
+  </div>
+  <video id="local-video" autoplay playsinline muted></video>
+  <div class="call-ctl" id="call-ctl">
+    <button id="c-mute" class="round" aria-label="Mikrofon">🎙️</button>
+    <button id="c-cam" class="round" aria-label="Kamera">📷</button>
+    <button id="c-end" class="round end" aria-label="Tugatish">📵</button>
+  </div>
+  <div class="call-ctl" id="call-in">
+    <button id="c-reject" class="round end" aria-label="Rad etish">📵</button>
+    <button id="c-accept" class="round ok" aria-label="Javob berish">📞</button>
+  </div>
+</div>
+
+<!-- ===== SOZLAMALAR ===== -->
+<div id="settings" class="modal" hidden>
+  <div class="sheet">
+    <div class="sheet-head"><h2>Sozlamalar</h2><button id="set-close" class="icon-btn" aria-label="Yopish">✕</button></div>
+    <label class="field"><span>Ismingiz</span><input id="set-name" class="input" type="text" maxlength="24"></label>
+    <label class="switch"><span>Ekranni yoqiq ushlash<small>Chat ochiq turganda ekran o'chmaydi, aloqa uzilmaydi</small></span><input id="set-wake" type="checkbox"><i></i></label>
+    <p id="set-storage" class="muted"></p>
+    <button id="set-install" class="btn small" hidden>📲 Ekranga qo'shish</button>
+    <button id="set-repair" class="btn small">🔗 Yangi telefon bilan juftlash</button>
+    <button id="set-clear" class="btn small danger">🗑 Suhbat tarixini tozalash</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

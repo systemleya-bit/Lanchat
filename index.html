@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#0a1029">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -15,7 +15,7 @@
 
 <!-- ===== 1. BOSH OYNA ===== -->
 <section id="scr-home" class="screen">
-  <div class="home">
+  <div class="home card">
     <div class="logo">💬</div>
     <h1>LAN Chat</h1>
     <p class="sub">Bir Wi‑Fi'da ikki telefon.<br>Ro'yxatdan o'tish kerak emas.</p>
@@ -38,14 +38,14 @@
     <button id="tab-scan" class="tab">Skanerlash</button>
   </div>
 
-  <div id="pane-show" class="pane">
+  <div id="pane-show" class="pane card">
     <div class="qr-card"><canvas id="qr-canvas"></canvas><div id="qr-empty" class="qr-empty"><i class="spinner"></i></div></div>
     <p id="show-text" class="ctext"></p>
     <p class="state"><i id="show-dot" class="dot wait"></i><span id="show-state">Ulanish kutilmoqda…</span></p>
     <button id="qr-copy" class="link-btn">Kodni nusxalash</button>
   </div>
 
-  <div id="pane-scan" class="pane">
+  <div id="pane-scan" class="pane card">
     <div class="scan-box"><video id="scan-video" playsinline muted></video><div class="scan-frame"></div></div>
     <p id="scan-text" class="ctext"></p>
     <p class="state"><i class="dot wait"></i><span id="scan-state">Kamera ochilmoqda…</span></p>
@@ -59,7 +59,7 @@
 
 <!-- ===== 3. CHAT OYNASI ===== -->
 <section id="scr-chat" class="screen">
-  <header class="top">
+  <header class="top card">
     <div class="av" id="peer-av">?</div>
     <div class="who">
       <div class="nm" id="peer-name">Suhbatdosh</div>
